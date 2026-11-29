@@ -240,6 +240,70 @@ describe('Soundtrack API', () => {
     })
   })
 
+  describe('track visibility cutoff', () => {
+    it('only exposes tracks 1 through 15 to guests and privileged users', async () => {
+      const privilegedUser = await User.create({
+        username: 'nerfiori',
+        email: 'nerfiori-soundtrack-access@test.com',
+        password: 'password123',
+        role: ROLES.ADMIN,
+      })
+      const requestHeaders = [
+        {},
+        { Authorization: `Bearer ${privilegedUser.createAccessToken()}` },
+      ]
+      const track14 = await seedTrack(movie._id, {
+        trackNumber: 14,
+        title: 'Track 14',
+      })
+      const track15 = await seedTrack(movie._id, {
+        trackNumber: 15,
+        title: 'Track 15',
+      })
+      const track16 = await seedTrack(movie._id, {
+        trackNumber: 16,
+        title: 'Track 16',
+      })
+      const track100 = await seedTrack(movie._id, {
+        trackNumber: 100,
+        title: 'Track 100',
+      })
+
+      for (const headers of requestHeaders) {
+        const listResponse = await request(app)
+          .get(`${BASE}?movieId=${movie._id}`)
+          .set(headers)
+        expect(listResponse.status).toBe(200)
+        expect(listResponse.body.tracks.map((track) => track.trackNumber)).toEqual([
+          14,
+          15,
+        ])
+
+        for (const track of [track16, track100]) {
+          const detailResponse = await request(app)
+            .get(`${BASE}/${track.slug}`)
+            .set(headers)
+          expect(detailResponse.status).toBe(404)
+
+          const playbackResponse = await request(app)
+            .get(
+              `${BASE}/next?currentTrackId=${track._id}&mode=infinite&movieId=${movie._id}`
+            )
+            .set(headers)
+          expect(playbackResponse.status).toBe(403)
+        }
+
+        const nextResponse = await request(app)
+          .get(
+            `${BASE}/next?currentTrackId=${track15._id}&mode=sequential&movieId=${movie._id}`
+          )
+          .set(headers)
+        expect(nextResponse.status).toBe(200)
+        expect(nextResponse.body.track.trackNumber).toBe(14)
+      }
+    })
+  })
+
   describe('POST /api/v1/admin/:token/soundtrack/cache/clear', () => {
     it('does not invalidate cache for an unauthorized request', async () => {
       const cache = enableCacheInvalidation()
