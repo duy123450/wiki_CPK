@@ -1,5 +1,6 @@
 const Category = require('../../modules/wiki/models/category.model');
 const Movie = require('../../modules/wiki/models/movie.model');
+const CommunityRating = require('../../modules/wiki/models/community-rating.model');
 const WikiPage = require('../../modules/wiki/models/wiki-page.model');
 const Soundtrack = require('../../modules/soundtrack/sound-track.model');
 const { fetchMovieData, fetchSidebarData, fetchPageBySlug } = require('../../modules/wiki/wiki.service');
@@ -7,6 +8,7 @@ const { WikiError, ValidationError } = require('../../errors');
 
 jest.mock('../../modules/wiki/models/category.model');
 jest.mock('../../modules/wiki/models/movie.model');
+jest.mock('../../modules/wiki/models/community-rating.model');
 jest.mock('../../modules/wiki/models/wiki-page.model');
 jest.mock('../../modules/soundtrack/sound-track.model');
 
@@ -17,13 +19,20 @@ describe('Wiki Service', () => {
 
   describe('fetchMovieData', () => {
     it('should return movie if found', async () => {
-      const mockMovie = { title: 'Test Movie' };
+      const mockMovie = {
+        _id: 'movie-id',
+        toObject: () => ({ title: 'Test Movie' }),
+      };
       Movie.findOne.mockResolvedValue(mockMovie);
+      CommunityRating.aggregate.mockResolvedValue([]);
 
       const result = await fetchMovieData('Test Movie');
       
       expect(Movie.findOne).toHaveBeenCalledWith({ title: 'Test Movie' });
-      expect(result).toEqual(mockMovie);
+      expect(result).toEqual({
+        title: 'Test Movie',
+        communityRating: { average: null, count: 0 },
+      });
     });
 
     it('should throw WikiError if not found', async () => {

@@ -1,4 +1,5 @@
 const User = require('./user.model')
+const CommunityRating = require('../wiki/models/community-rating.model')
 const envConfig = require('../../config/env.config')
 const { AuthError, ValidationError, NotFoundError } = require('../../errors')
 const redisClient = require('../../config/redis')
@@ -406,6 +407,7 @@ const logoutUser = async (refreshToken, userTokenPayload) => {
 const deleteAccount = async (userId) => {
     const user = await User.findByIdAndDelete(userId)
     if (!user) throw new NotFoundError('User not found')
+    await CommunityRating.deleteMany({ userId: user._id })
     return { success: true, message: 'Account deleted successfully' }
 }
 

@@ -124,6 +124,23 @@ const updateMovieSchema = z.object({
   }),
 })
 
+const submitCommunityRatingSchema = z.object({
+  params: z.object({
+    productionId: objectIdSchema,
+  }),
+  body: z
+    .object({
+      rating: z.number().int().min(1).max(10),
+    })
+    .strict(),
+})
+
+const communityRatingParamsSchema = z.object({
+  params: z.object({
+    productionId: objectIdSchema,
+  }),
+})
+
 // --- WikiPage Schemas ---
 const createWikiPageSchema = z.object({
   body: z.object({
@@ -194,6 +211,8 @@ module.exports = {
   updateCategorySchema,
   createMovieSchema,
   updateMovieSchema,
+  submitCommunityRatingSchema,
+  communityRatingParamsSchema,
   createWikiPageSchema,
   updateWikiPageSchema,
   wikiSlugParamSchema,
