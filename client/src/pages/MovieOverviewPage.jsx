@@ -332,7 +332,7 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
                   ['Official Website', movie?.details?.officialWebsite],
                 ].map(([label, val]) =>
                   val ? (
-                    <div key={label} className="flex flex-col gap-1 border-b border-solid border-[rgba(255,255,255,0.04)] py-[14px] odd:pr-8">
+                    <div key={label} className="flex flex-col gap-1 border-b [border-bottom-style:solid] border-[rgba(255,255,255,0.04)] py-[14px] odd:pr-8">
                       <dt className="font-['Inter',sans-serif] text-[9px] uppercase tracking-[0.25em] text-[#c084fc] opacity-[0.75]">{label}</dt>
                       <dd className="m-0 text-[13.5px] leading-[1.5] text-[rgba(240,232,255,0.8)]">
                         {label === 'Official Website' ? (
