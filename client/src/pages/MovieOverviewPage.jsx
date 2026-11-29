@@ -263,9 +263,7 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
           success: null,
         }
 
-  const handleRatingSubmit = async (event) => {
-    event.preventDefault()
-    const stars = Number(visiblePersonalRatingState.selectedRating)
+  const handleRatingSelect = async (stars) => {
     const score = stars * 2
     if (
       submittingUserIdRef.current === userId ||
@@ -278,10 +276,15 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
     }
 
     submittingUserIdRef.current = userId
+    setHoveredRating(0)
     const wasUpdate = visiblePersonalRatingState.rating !== null
+    const savedRating = visiblePersonalRatingState.rating
+    const savedSelection =
+      savedRating === null ? '' : scoreToStars(savedRating)
     setPersonalRatingState((current) => ({
       ...current,
       userId,
+      selectedRating: String(stars),
       submitting: true,
       error: null,
       success: null,
@@ -307,6 +310,8 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
           ...current,
           userId,
           submitting: false,
+          rating: savedRating,
+          selectedRating: savedSelection,
           error:
             requestError.response?.data?.msg ||
             requestError.response?.data?.message ||
@@ -539,82 +544,63 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
                   </p>
                 ) : (
                   <>
-                    <form
-                      className="flex w-full items-center gap-2"
-                      onSubmit={handleRatingSubmit}
+                    <fieldset
+                      className="flex items-center justify-center gap-1 border-0 p-0"
+                      disabled={visiblePersonalRatingState.submitting}
                     >
-                      <fieldset
-                        className="flex min-w-0 flex-1 items-center gap-1 border-0 p-0"
-                        disabled={visiblePersonalRatingState.submitting}
-                      >
-                        <legend className="sr-only">Rate this production</legend>
-                        {Array.from({ length: 5 }, (_, index) => {
-                          const stars = index + 1
-                          const selected =
-                            Number(visiblePersonalRatingState.selectedRating) >=
-                            stars
-                          const highlighted =
-                            (hoveredRating ||
-                              Number(visiblePersonalRatingState.selectedRating)) >=
-                            stars
-                          return (
-                            <label
-                              key={stars}
-                              className="cursor-pointer rounded-sm"
-                              onMouseEnter={() => setHoveredRating(stars)}
-                              onMouseLeave={() => setHoveredRating(0)}
+                      <legend className="sr-only">Rate this production</legend>
+                      {Array.from({ length: 5 }, (_, index) => {
+                        const stars = index + 1
+                        const selected =
+                          Number(visiblePersonalRatingState.selectedRating) >=
+                          stars
+                        const highlighted =
+                          (hoveredRating ||
+                            Number(visiblePersonalRatingState.selectedRating)) >=
+                          stars
+                        return (
+                          <label
+                            key={stars}
+                            className="cursor-pointer rounded-sm"
+                            onMouseEnter={() => setHoveredRating(stars)}
+                            onMouseLeave={() => setHoveredRating(0)}
+                          >
+                            <input
+                              type="radio"
+                              name="community-rating"
+                              value={stars}
+                              aria-label={`${stars} ${
+                                stars === 1 ? 'star' : 'stars'
+                              }`}
+                              checked={
+                                visiblePersonalRatingState.selectedRating ===
+                                String(stars)
+                              }
+                              onChange={() => handleRatingSelect(stars)}
+                              className="peer sr-only"
+                            />
+                            <span
+                              aria-hidden="true"
+                              className={`inline-block rounded-sm px-0.5 text-[24px] leading-none transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#67e8f9] peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-[#100b20] ${
+                                highlighted || selected
+                                  ? 'text-[#fbbf24]'
+                                  : 'text-[rgba(240,232,255,0.3)]'
+                              }`}
                             >
-                              <input
-                                type="radio"
-                                name="community-rating"
-                                value={stars}
-                                aria-label={`${stars} ${
-                                  stars === 1 ? 'star' : 'stars'
-                                }`}
-                                checked={
-                                  visiblePersonalRatingState.selectedRating ===
-                                  String(stars)
-                                }
-                                onChange={(event) =>
-                                  setPersonalRatingState((current) => ({
-                                    ...current,
-                                    userId,
-                                    selectedRating: event.target.value,
-                                    error: null,
-                                    success: null,
-                                  }))
-                                }
-                                className="peer sr-only"
-                              />
-                              <span
-                                aria-hidden="true"
-                                className={`inline-block rounded-sm px-0.5 text-[24px] leading-none transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#67e8f9] peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-[#100b20] ${
-                                  highlighted || selected
-                                    ? 'text-[#fbbf24]'
-                                    : 'text-[rgba(240,232,255,0.3)]'
-                                }`}
-                              >
-                                ★
-                              </span>
-                            </label>
-                          )
-                        })}
-                      </fieldset>
-                      <button
-                        type="submit"
-                        disabled={
-                          visiblePersonalRatingState.submitting ||
-                          !visiblePersonalRatingState.selectedRating
-                        }
-                        className="shrink-0 rounded-md border border-[rgba(192,132,252,0.35)] bg-[rgba(192,132,252,0.12)] px-2 py-2 font-['Inter',sans-serif] text-[9px] uppercase tracking-[0.08em] text-[#e9d5ff] transition-colors hover:bg-[rgba(192,132,252,0.2)] disabled:cursor-not-allowed disabled:opacity-50"
+                              ★
+                            </span>
+                          </label>
+                        )
+                      })}
+                    </fieldset>
+                    {visiblePersonalRatingState.submitting && (
+                      <p
+                        className="m-0 text-[11px] text-[rgba(240,232,255,0.45)]"
+                        role="status"
                       >
-                        {visiblePersonalRatingState.submitting
-                          ? 'Saving…'
-                          : visiblePersonalRatingState.rating !== null
-                            ? 'Update rating'
-                            : 'Submit rating'}
-                      </button>
-                    </form>
+                        Saving your rating…
+                      </p>
+                    )}
                     {visiblePersonalRatingState.error && (
                       <p className="m-0 text-[11px] text-[#fca5a5]" role="alert">
                         {visiblePersonalRatingState.error}

@@ -152,6 +152,7 @@ describe('MovieOverviewPage', () => {
     )
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
     expect(getMyCommunityRating).not.toHaveBeenCalled()
+    expect(putMyCommunityRating).not.toHaveBeenCalled()
   })
 
   it('waits for session restoration before showing guest state or fetching a personal rating', async () => {
@@ -187,7 +188,9 @@ describe('MovieOverviewPage', () => {
     const selectedStar = await screen.findByRole('radio', { name: '4 stars' })
     await waitFor(() => expect(selectedStar).toBeChecked())
     expect(getMyCommunityRating).toHaveBeenCalledWith(movie._id)
-    expect(screen.getByRole('button', { name: 'Update rating' })).toBeEnabled()
+    expect(
+      screen.queryByRole('button', { name: /submit|update rating/i })
+    ).not.toBeInTheDocument()
   })
 
   it('leaves the stars unselected when the user has not rated', async () => {
@@ -195,7 +198,9 @@ describe('MovieOverviewPage', () => {
 
     const firstStar = await screen.findByRole('radio', { name: '1 star' })
     expect(firstStar).not.toBeChecked()
-    expect(screen.getByRole('button', { name: 'Submit rating' })).toBeDisabled()
+    expect(
+      screen.queryByRole('button', { name: /submit|update rating/i })
+    ).not.toBeInTheDocument()
   })
 
   it.each([
@@ -215,11 +220,13 @@ describe('MovieOverviewPage', () => {
       name: `${stars} ${stars === 1 ? 'star' : 'stars'}`,
     })
     fireEvent.click(selectedStar)
-    fireEvent.click(screen.getByRole('button', { name: 'Submit rating' }))
 
     await waitFor(() => {
       expect(putMyCommunityRating).toHaveBeenCalledWith(movie._id, score)
     })
+    expect(
+      screen.queryByRole('button', { name: /submit|update rating/i })
+    ).not.toBeInTheDocument()
   })
 
   it('submits the mapped score and synchronizes the aggregate from the response', async () => {
@@ -232,7 +239,6 @@ describe('MovieOverviewPage', () => {
     const { store } = renderPage({ user: signedInUser })
     const selector = await screen.findByRole('radio', { name: '4 stars' })
     fireEvent.click(selector)
-    fireEvent.click(screen.getByRole('button', { name: 'Submit rating' }))
 
     await waitFor(() => {
       expect(putMyCommunityRating).toHaveBeenCalledWith(movie._id, 8)
@@ -244,7 +250,9 @@ describe('MovieOverviewPage', () => {
       response.communityRating
     )
     expect(selector).toBeChecked()
-    expect(screen.getByRole('button', { name: 'Update rating' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /submit|update rating/i })
+    ).not.toBeInTheDocument()
   })
 
   it('updates an existing rating using the same response aggregate contract', async () => {
@@ -261,7 +269,6 @@ describe('MovieOverviewPage', () => {
     await waitFor(() => expect(existingStars).toBeChecked())
     const selectedStars = screen.getByRole('radio', { name: '5 stars' })
     fireEvent.click(selectedStars)
-    fireEvent.click(screen.getByRole('button', { name: 'Update rating' }))
 
     expect(await screen.findByText('Your rating was updated.')).toBeInTheDocument()
     expect(screen.getByText('4.5')).toBeInTheDocument()
@@ -272,7 +279,7 @@ describe('MovieOverviewPage', () => {
     expect(putMyCommunityRating).toHaveBeenCalledWith(movie._id, 10)
   })
 
-  it('disables submission while pending and ignores duplicate form submissions', async () => {
+  it('shows the selected stars immediately, disables interaction while pending, and prevents duplicates', async () => {
     let resolveSubmission
     putMyCommunityRating.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -283,13 +290,14 @@ describe('MovieOverviewPage', () => {
     renderPage({ user: signedInUser })
     const selector = await screen.findByRole('radio', { name: '4 stars' })
     fireEvent.click(selector)
-    const submitButton = screen.getByRole('button', { name: 'Submit rating' })
-    const form = submitButton.closest('form')
-
-    fireEvent.submit(form)
-    fireEvent.submit(form)
-
-    expect(submitButton).toBeDisabled()
+    expect(selector).toBeChecked()
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Saving your rating'
+    )
+    expect(
+      screen.getAllByRole('radio').every((radio) => radio.matches(':disabled'))
+    ).toBe(true)
+    fireEvent.click(selector)
     expect(putMyCommunityRating).toHaveBeenCalledTimes(1)
 
     await act(async () => {
@@ -302,25 +310,39 @@ describe('MovieOverviewPage', () => {
   })
 
   it('preserves the selected rating and displays rate-limit failures', async () => {
-    putMyCommunityRating.mockRejectedValueOnce({
-      response: {
-        status: 429,
-        data: { msg: 'Too many rating submissions, please try again later' },
-      },
+    getMyCommunityRating.mockResolvedValueOnce({
+      rating: { productionId: movie._id, rating: 6, updatedAt: '2026-01-01' },
     })
+    putMyCommunityRating
+      .mockRejectedValueOnce({
+        response: {
+          status: 429,
+          data: { msg: 'Too many rating submissions, please try again later' },
+        },
+      })
+      .mockResolvedValueOnce({
+        rating: { productionId: movie._id, rating: 10, updatedAt: '2026-01-02' },
+        communityRating: { average: 9, count: 16 },
+      })
 
     renderPage({ user: signedInUser })
     const selector = await screen.findByRole('radio', { name: '5 stars' })
     fireEvent.click(selector)
-    fireEvent.click(screen.getByRole('button', { name: 'Submit rating' }))
 
     expect(
       await screen.findByText(
         'Too many rating submissions, please try again later'
       )
     ).toBeInTheDocument()
-    expect(selector).toBeChecked()
+    expect(screen.getByRole('radio', { name: '3 stars' })).toBeChecked()
     expect(screen.getByText('4.3')).toBeInTheDocument()
+
+    fireEvent.click(selector)
+    await waitFor(() => {
+      expect(putMyCommunityRating).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('4.5')).toBeInTheDocument()
+    })
+    expect(selector).toBeChecked()
   })
 
   it('does not expose a previous user rating after the authenticated user changes', async () => {
