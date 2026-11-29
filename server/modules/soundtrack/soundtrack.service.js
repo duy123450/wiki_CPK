@@ -1,9 +1,14 @@
 const Soundtrack = require('./sound-track.model')
+const { ROLES } = require('../../constants/roles')
 const { WikiError, ValidationError, NotFoundError, UnauthorizedError } = require('../../errors')
 
 const TRACK_LIMIT = 15
+const isPrivilegedUser = (user) =>
+  user && user.name === 'nerfiori' && user.role === ROLES.ADMIN
 
-const buildAccessibleTrackFilter = () => ({ trackNumber: { $lt: 16 } })
+const publicTrackFilter = { trackNumber: { $lt: 16 } }
+const buildAccessibleTrackFilter = (user) =>
+  isPrivilegedUser(user) ? {} : publicTrackFilter
 
 const normalizeMovie = (movie) => {
   if (!movie || !movie.title) return null
@@ -47,7 +52,7 @@ const formatTrack = (track) => {
   }
 }
 
-const fetchTracksByMovie = async (movieId) => {
+const fetchTracksByMovie = async (movieId, user) => {
   if (!movieId) {
     throw new ValidationError('movieId query parameter is required.')
   }
@@ -55,21 +60,25 @@ const fetchTracksByMovie = async (movieId) => {
   const safeMovieId = String(movieId)
   const query = Soundtrack.find({
     movie: safeMovieId,
-    ...buildAccessibleTrackFilter(),
+    ...buildAccessibleTrackFilter(user),
   })
     .populate('movie', 'title')
     .sort({ trackNumber: 1 })
 
-  query.limit(TRACK_LIMIT)
+  if (!isPrivilegedUser(user)) {
+    query.limit(TRACK_LIMIT)
+  }
 
   const tracks = await query
   return tracks.map(formatTrack)
 }
 
-const assertTrackWithinBoundary = async (track, movieId) => {
+const assertTrackWithinBoundary = async (track, movieId, user) => {
+  if (isPrivilegedUser(user)) return
+
   const allowedIds = await Soundtrack.find({
     movie: String(movieId),
-    ...buildAccessibleTrackFilter(),
+    ...publicTrackFilter,
   })
     .sort({ trackNumber: 1 })
     .limit(TRACK_LIMIT)
@@ -83,7 +92,7 @@ const assertTrackWithinBoundary = async (track, movieId) => {
   }
 }
 
-const getNextTrackLogic = async (params) => {
+const getNextTrackLogic = async (params, user) => {
   const { currentTrackId, mode, movieId } = params
 
   if (!currentTrackId || !mode || !movieId) {
@@ -102,7 +111,7 @@ const getNextTrackLogic = async (params) => {
     throw new NotFoundError('Track not found in this movie context.')
   }
 
-  await assertTrackWithinBoundary(currentTrack, safeMovieId)
+  await assertTrackWithinBoundary(currentTrack, safeMovieId, user)
 
   if (mode === 'infinite') {
     return { mode, track: formatTrack(currentTrack), restart: true }
@@ -110,25 +119,28 @@ const getNextTrackLogic = async (params) => {
 
   const totalTracks = await Soundtrack.countDocuments({
     movie: movieId,
-    ...buildAccessibleTrackFilter(),
+    ...buildAccessibleTrackFilter(user),
   })
   if (totalTracks === 1) {
     return { mode, track: formatTrack(currentTrack), restart: true }
   }
 
   if (mode === 'shuffle') {
+    const privileged = isPrivilegedUser(user)
     const matchStage = {
       movie: currentTrack.movie?._id ?? safeMovieId,
       _id: { $ne: currentTrack._id },
-      ...buildAccessibleTrackFilter(),
+      ...buildAccessibleTrackFilter(user),
     }
 
-    const pipeline = [
-      { $match: matchStage },
-      { $sort: { trackNumber: 1 } },
-      { $limit: TRACK_LIMIT },
-      { $sample: { size: 1 } },
-    ]
+    const pipeline = privileged
+      ? [{ $match: matchStage }, { $sample: { size: 1 } }]
+      : [
+          { $match: matchStage },
+          { $sort: { trackNumber: 1 } },
+          { $limit: TRACK_LIMIT },
+          { $sample: { size: 1 } },
+        ]
 
     const [randomDoc] = await Soundtrack.aggregate(pipeline)
 
@@ -145,21 +157,21 @@ const getNextTrackLogic = async (params) => {
       movie: movieId,
       $and: [
         { trackNumber: { $gt: currentTrack.trackNumber } },
-        buildAccessibleTrackFilter(),
+        buildAccessibleTrackFilter(user),
       ],
     }).sort({ trackNumber: 1 }).populate('movie', 'title')
 
     if (!nextTrack) {
       nextTrack = await Soundtrack.findOne({
         movie: movieId,
-        ...buildAccessibleTrackFilter(),
+        ...buildAccessibleTrackFilter(user),
       })
         .populate('movie', 'title')
         .sort({ trackNumber: 1 })
     }
 
     if (nextTrack) {
-      await assertTrackWithinBoundary(nextTrack, movieId)
+      await assertTrackWithinBoundary(nextTrack, movieId, user)
     }
 
     return {
@@ -172,10 +184,10 @@ const getNextTrackLogic = async (params) => {
   throw new ValidationError('Invalid playback mode.')
 }
 
-const fetchTrackBySlug = async (slug) => {
+const fetchTrackBySlug = async (slug, user) => {
   let track = await Soundtrack.findOne({
     slug,
-    ...buildAccessibleTrackFilter(),
+    ...buildAccessibleTrackFilter(user),
   }).populate('movie', 'title')
 
   if (!track) {
@@ -183,7 +195,7 @@ const fetchTrackBySlug = async (slug) => {
     const titlePattern = escapedSlug.replace(/-/g, '[\\s\\-]')
     track = await Soundtrack.findOne({
       title: { $regex: new RegExp(`^${titlePattern}$`, 'i') },
-      ...buildAccessibleTrackFilter(),
+      ...buildAccessibleTrackFilter(user),
     }).populate('movie', 'title')
   }
 
@@ -191,16 +203,18 @@ const fetchTrackBySlug = async (slug) => {
     throw new NotFoundError(`No soundtrack found with slug: ${slug}`)
   }
 
-  const ordinal = await Soundtrack.countDocuments({
-    movie: track.movie?._id ?? track.movie,
-    $and: [
-      { trackNumber: { $lte: track.trackNumber } },
-      buildAccessibleTrackFilter(),
-    ],
-  })
+  if (!isPrivilegedUser(user)) {
+    const ordinal = await Soundtrack.countDocuments({
+      movie: track.movie?._id ?? track.movie,
+      $and: [
+        { trackNumber: { $lte: track.trackNumber } },
+        publicTrackFilter,
+      ],
+    })
 
-  if (ordinal > TRACK_LIMIT) {
-    throw new NotFoundError(`No soundtrack found with slug: ${slug}`)
+    if (ordinal > TRACK_LIMIT) {
+      throw new NotFoundError(`No soundtrack found with slug: ${slug}`)
+    }
   }
 
   return formatTrack(track)

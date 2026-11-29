@@ -241,21 +241,31 @@ describe('Soundtrack API', () => {
   })
 
   describe('track visibility cutoff', () => {
-    it('only exposes tracks 1 through 15 to guests and privileged users', async () => {
+    it('only exposes tracks 1 through 15 to non-privileged users', async () => {
       const privilegedUser = await User.create({
         username: 'nerfiori',
         email: 'nerfiori-soundtrack-access@test.com',
         password: 'password123',
         role: ROLES.ADMIN,
       })
-      const requestHeaders = [
-        {},
-        { Authorization: `Bearer ${privilegedUser.createAccessToken()}` },
-      ]
-      const track14 = await seedTrack(movie._id, {
-        trackNumber: 14,
-        title: 'Track 14',
+      const otherAdmin = await User.create({
+        username: 'otheradmin',
+        email: 'soundtrack-other-admin@test.com',
+        password: 'password123',
+        role: ROLES.ADMIN,
       })
+      const requestCases = [
+        { headers: {}, privileged: false },
+        {
+          headers: { Authorization: `Bearer ${otherAdmin.createAccessToken()}` },
+          privileged: false,
+        },
+        {
+          headers: { Authorization: `Bearer ${privilegedUser.createAccessToken()}` },
+          privileged: true,
+        },
+      ]
+      const track14 = await seedTrack(movie._id, { trackNumber: 14, title: 'Track 14' })
       const track15 = await seedTrack(movie._id, {
         trackNumber: 15,
         title: 'Track 15',
@@ -264,33 +274,40 @@ describe('Soundtrack API', () => {
         trackNumber: 16,
         title: 'Track 16',
       })
+      const track28 = await seedTrack(movie._id, {
+        trackNumber: 28,
+        title: 'Track 28',
+      })
+      const track29 = await seedTrack(movie._id, {
+        trackNumber: 29,
+        title: 'Track 29',
+      })
       const track100 = await seedTrack(movie._id, {
         trackNumber: 100,
         title: 'Track 100',
       })
 
-      for (const headers of requestHeaders) {
+      for (const { headers, privileged } of requestCases) {
         const listResponse = await request(app)
           .get(`${BASE}?movieId=${movie._id}`)
           .set(headers)
         expect(listResponse.status).toBe(200)
         expect(listResponse.body.tracks.map((track) => track.trackNumber)).toEqual([
-          14,
-          15,
+          ...(privileged ? [14, 15, 16, 28, 29, 100] : [14, 15]),
         ])
 
-        for (const track of [track16, track100]) {
+        for (const track of [track16, track28, track29, track100]) {
           const detailResponse = await request(app)
             .get(`${BASE}/${track.slug}`)
             .set(headers)
-          expect(detailResponse.status).toBe(404)
+          expect(detailResponse.status).toBe(privileged ? 200 : 404)
 
           const playbackResponse = await request(app)
             .get(
               `${BASE}/next?currentTrackId=${track._id}&mode=infinite&movieId=${movie._id}`
             )
             .set(headers)
-          expect(playbackResponse.status).toBe(403)
+          expect(playbackResponse.status).toBe(privileged ? 200 : 403)
         }
 
         const nextResponse = await request(app)
@@ -299,7 +316,7 @@ describe('Soundtrack API', () => {
           )
           .set(headers)
         expect(nextResponse.status).toBe(200)
-        expect(nextResponse.body.track.trackNumber).toBe(14)
+        expect(nextResponse.body.track.trackNumber).toBe(privileged ? 16 : 14)
       }
     })
   })

@@ -18,9 +18,9 @@ const envConfig = require('../../config/env.config')
 const proxyLimiter = leakyBucketLimiter(redisClient, { capacity: 10, leakRate: 2 })
 
 const soundtrackCacheTier = (req) => {
-  const isDev = envConfig.NODE_ENV === 'development'
-  const isAdmin = req.user?.role === ROLES.ADMIN
-  return isDev || isAdmin ? 'privileged-v3' : 'public-v3'
+  const isPrivilegedUser =
+    req.user?.name === 'nerfiori' && req.user?.role === ROLES.ADMIN
+  return isPrivilegedUser ? 'privileged-v4' : 'public-v4'
 }
 
 // Cache TTL: 5 minutes in dev, 10 minutes in production
