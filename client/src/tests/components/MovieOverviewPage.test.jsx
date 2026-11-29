@@ -97,15 +97,32 @@ describe('MovieOverviewPage', () => {
     expect(screen.getByText('No synopsis available.')).toBeInTheDocument()
   })
 
-  it('displays the backend aggregate to one decimal place and never uses Movie.rating', async () => {
+  it('displays the backend aggregate on a five-star scale and never uses Movie.rating', async () => {
     renderPage()
 
     expect(
       await screen.findByRole('heading', { name: 'Moon Princess' })
     ).toBeInTheDocument()
-    expect(screen.getByText('8.6')).toBeInTheDocument()
+    expect(screen.getByText('4.3')).toBeInTheDocument()
+    expect(screen.getByText('/5')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '4.3 out of 5 stars' })).toBeInTheDocument()
     expect(screen.getByText('15 ratings')).toBeInTheDocument()
     expect(screen.queryByText('2.3')).toBeNull()
+  })
+
+  it('renders half-star community average precision', async () => {
+    getMovieInfo.mockResolvedValueOnce({
+      ...movie,
+      communityRating: { average: 9, count: 2 },
+    })
+
+    renderPage()
+
+    expect(await screen.findByText('4.5')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '4.5 out of 5 stars' })).toBeInTheDocument()
+    expect(screen.getByTestId('community-star-5-fill')).toHaveStyle({
+      width: '50%',
+    })
   })
 
   it('shows the empty community state from the backend aggregate', async () => {
@@ -117,7 +134,8 @@ describe('MovieOverviewPage', () => {
     renderPage()
 
     expect(await screen.findByText('—')).toBeInTheDocument()
-    expect(screen.getByText('/10')).toBeInTheDocument()
+    expect(screen.getByText('/5')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'No community ratings yet' })).toBeInTheDocument()
     expect(screen.getByText('0 ratings')).toBeInTheDocument()
     expect(
       screen.getByText('Be the first to rate this production!')
@@ -127,14 +145,12 @@ describe('MovieOverviewPage', () => {
   it('shows guests the aggregate and login link without fetching a personal rating', async () => {
     renderPage()
 
-    expect(await screen.findByText('8.6')).toBeInTheDocument()
+    expect(await screen.findByText('4.3')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Log in to rate' })).toHaveAttribute(
       'href',
       '/auth'
     )
-    expect(
-      screen.queryByLabelText('Your rating from 1 to 10')
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
     expect(getMyCommunityRating).not.toHaveBeenCalled()
   })
 
@@ -168,42 +184,66 @@ describe('MovieOverviewPage', () => {
 
     renderPage({ user: signedInUser })
 
-    const selector = await screen.findByLabelText('Your rating from 1 to 10')
-    await waitFor(() => expect(selector).toHaveValue('7'))
+    const selectedStar = await screen.findByRole('radio', { name: '4 stars' })
+    await waitFor(() => expect(selectedStar).toBeChecked())
     expect(getMyCommunityRating).toHaveBeenCalledWith(movie._id)
     expect(screen.getByRole('button', { name: 'Update rating' })).toBeEnabled()
   })
 
-  it('leaves the selector unselected when the user has not rated', async () => {
+  it('leaves the stars unselected when the user has not rated', async () => {
     renderPage({ user: signedInUser })
 
-    const selector = await screen.findByLabelText('Your rating from 1 to 10')
-    expect(selector).toHaveValue('')
+    const firstStar = await screen.findByRole('radio', { name: '1 star' })
+    expect(firstStar).not.toBeChecked()
     expect(screen.getByRole('button', { name: 'Submit rating' })).toBeDisabled()
   })
 
-  it('submits the selected rating and synchronizes the aggregate from the response', async () => {
+  it.each([
+    [1, 2],
+    [2, 4],
+    [3, 6],
+    [4, 8],
+    [5, 10],
+  ])('maps %i selected stars to backend score %i', async (stars, score) => {
+    putMyCommunityRating.mockResolvedValueOnce({
+      rating: { productionId: movie._id, rating: score, updatedAt: '2026-01-02' },
+      communityRating: { average: score, count: 1 },
+    })
+
+    renderPage({ user: signedInUser })
+    const selectedStar = await screen.findByRole('radio', {
+      name: `${stars} ${stars === 1 ? 'star' : 'stars'}`,
+    })
+    fireEvent.click(selectedStar)
+    fireEvent.click(screen.getByRole('button', { name: 'Submit rating' }))
+
+    await waitFor(() => {
+      expect(putMyCommunityRating).toHaveBeenCalledWith(movie._id, score)
+    })
+  })
+
+  it('submits the mapped score and synchronizes the aggregate from the response', async () => {
     const response = {
-      rating: { productionId: movie._id, rating: 9, updatedAt: '2026-01-02' },
-      communityRating: { average: 8.7, count: 16 },
+      rating: { productionId: movie._id, rating: 8, updatedAt: '2026-01-02' },
+      communityRating: { average: 8.8, count: 16 },
     }
     putMyCommunityRating.mockResolvedValueOnce(response)
 
     const { store } = renderPage({ user: signedInUser })
-    const selector = await screen.findByLabelText('Your rating from 1 to 10')
-    fireEvent.change(selector, { target: { value: '9' } })
+    const selector = await screen.findByRole('radio', { name: '4 stars' })
+    fireEvent.click(selector)
     fireEvent.click(screen.getByRole('button', { name: 'Submit rating' }))
 
     await waitFor(() => {
-      expect(putMyCommunityRating).toHaveBeenCalledWith(movie._id, 9)
-      expect(screen.getByText('8.7')).toBeInTheDocument()
+      expect(putMyCommunityRating).toHaveBeenCalledWith(movie._id, 8)
+      expect(screen.getByText('4.4')).toBeInTheDocument()
       expect(screen.getByText('16 ratings')).toBeInTheDocument()
       expect(screen.getByRole('status')).toHaveTextContent('Your rating was saved')
     })
     expect(store.getState().characters.movie.communityRating).toEqual(
       response.communityRating
     )
-    expect(selector).toHaveValue('9')
+    expect(selector).toBeChecked()
     expect(screen.getByRole('button', { name: 'Update rating' })).toBeInTheDocument()
   })
 
@@ -217,14 +257,18 @@ describe('MovieOverviewPage', () => {
     })
 
     renderPage({ user: signedInUser })
-    const selector = await screen.findByLabelText('Your rating from 1 to 10')
-    await waitFor(() => expect(selector).toHaveValue('6'))
-    fireEvent.change(selector, { target: { value: '10' } })
+    const existingStars = await screen.findByRole('radio', { name: '3 stars' })
+    await waitFor(() => expect(existingStars).toBeChecked())
+    const selectedStars = screen.getByRole('radio', { name: '5 stars' })
+    fireEvent.click(selectedStars)
     fireEvent.click(screen.getByRole('button', { name: 'Update rating' }))
 
     expect(await screen.findByText('Your rating was updated.')).toBeInTheDocument()
-    expect(screen.getByText('9.0')).toBeInTheDocument()
+    expect(screen.getByText('4.5')).toBeInTheDocument()
     expect(screen.getByText('1 rating')).toBeInTheDocument()
+    expect(screen.getByTestId('community-star-5-fill')).toHaveStyle({
+      width: '50%',
+    })
     expect(putMyCommunityRating).toHaveBeenCalledWith(movie._id, 10)
   })
 
@@ -237,8 +281,8 @@ describe('MovieOverviewPage', () => {
     )
 
     renderPage({ user: signedInUser })
-    const selector = await screen.findByLabelText('Your rating from 1 to 10')
-    fireEvent.change(selector, { target: { value: '8' } })
+    const selector = await screen.findByRole('radio', { name: '4 stars' })
+    fireEvent.click(selector)
     const submitButton = screen.getByRole('button', { name: 'Submit rating' })
     const form = submitButton.closest('form')
 
@@ -266,8 +310,8 @@ describe('MovieOverviewPage', () => {
     })
 
     renderPage({ user: signedInUser })
-    const selector = await screen.findByLabelText('Your rating from 1 to 10')
-    fireEvent.change(selector, { target: { value: '5' } })
+    const selector = await screen.findByRole('radio', { name: '5 stars' })
+    fireEvent.click(selector)
     fireEvent.click(screen.getByRole('button', { name: 'Submit rating' }))
 
     expect(
@@ -275,8 +319,8 @@ describe('MovieOverviewPage', () => {
         'Too many rating submissions, please try again later'
       )
     ).toBeInTheDocument()
-    expect(selector).toHaveValue('5')
-    expect(screen.getByText('8.6')).toBeInTheDocument()
+    expect(selector).toBeChecked()
+    expect(screen.getByText('4.3')).toBeInTheDocument()
   })
 
   it('does not expose a previous user rating after the authenticated user changes', async () => {
@@ -292,10 +336,8 @@ describe('MovieOverviewPage', () => {
       )
 
     const { store } = renderPage({ user: signedInUser })
-    const firstSelector = await screen.findByLabelText(
-      'Your rating from 1 to 10'
-    )
-    await waitFor(() => expect(firstSelector).toHaveValue('7'))
+    const firstSelector = await screen.findByRole('radio', { name: '4 stars' })
+    await waitFor(() => expect(firstSelector).toBeChecked())
 
     act(() => {
       store.dispatch(logout())
@@ -305,7 +347,7 @@ describe('MovieOverviewPage', () => {
     await waitFor(() => {
       expect(getMyCommunityRating).toHaveBeenLastCalledWith(movie._id)
     })
-    expect(screen.queryByLabelText('Your rating from 1 to 10')).toBeNull()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('Loading your rating')
 
     await act(async () => {
@@ -314,9 +356,7 @@ describe('MovieOverviewPage', () => {
       })
     })
 
-    expect(await screen.findByLabelText('Your rating from 1 to 10')).toHaveValue(
-      '4'
-    )
+    expect(await screen.findByRole('radio', { name: '2 stars' })).toBeChecked()
   })
 
   it('preserves movie details and selectable trailer behavior', async () => {

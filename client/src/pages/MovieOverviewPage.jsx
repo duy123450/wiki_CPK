@@ -79,34 +79,54 @@ function Shimmer({ w, h }) {
   )
 }
 
-// ─── Rating ring ──────────────────────────────────────────────────────────────
-function RatingRing({ rating }) {
-  const pct = typeof rating === 'number' ? (rating / 10) * 100 : 0
-  const circ = 2 * Math.PI * 44
+// ─── Community rating stars ───────────────────────────────────────────────────
+function CommunityRatingStars({ rating }) {
+  const stars = typeof rating === 'number' ? rating / 2 : 0
+  const displayRating = typeof rating === 'number' ? (rating / 2).toFixed(1) : '—'
   return (
-    <div className="relative h-[110px] w-[110px]">
-      <svg width="110" height="110" viewBox="0 0 110 110">
-        <circle cx="55" cy="55" r="44" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="8" />
-        <circle
-          cx="55"
-          cy="55"
-          r="44"
-          fill="none"
-          stroke="#c084fc"
-          strokeWidth="8"
-          strokeLinecap="round"
-          strokeDasharray={circ}
-          strokeDashoffset={circ - (pct / 100) * circ}
-          transform="rotate(-90 55 55)"
-          className="[transition:stroke-dashoffset_1.2s_cubic-bezier(0.16,1,0.3,1)]"
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="font-['Inter',sans-serif] text-[26px] font-bold leading-none text-white">{typeof rating === 'number' ? rating.toFixed(1) : '—'}</span>
-        <span className="font-['Inter',sans-serif] text-[10px] tracking-[0.1em] text-[rgba(240,232,255,0.45)]">/10</span>
+    <div
+      className="flex h-[110px] w-[110px] flex-col items-center justify-center gap-2"
+      role="img"
+      aria-label={
+        typeof rating === 'number'
+          ? `${displayRating} out of 5 stars`
+          : 'No community ratings yet'
+      }
+    >
+      <div className="flex items-center gap-0.5" aria-hidden="true">
+        {Array.from({ length: 5 }, (_, index) => {
+          const fill = Math.max(0, Math.min(1, stars - index))
+          return (
+            <span
+              key={index}
+              className="relative inline-block text-[18px] leading-none text-[rgba(240,232,255,0.2)]"
+            >
+              ★
+              <span
+                data-testid={`community-star-${index + 1}-fill`}
+                className="absolute inset-y-0 left-0 overflow-hidden text-[#fbbf24]"
+                style={{ width: `${fill * 100}%` }}
+              >
+                ★
+              </span>
+            </span>
+          )
+        })}
+      </div>
+      <div className="flex items-baseline justify-center gap-0.5">
+        <span className="font-['Inter',sans-serif] text-[26px] font-bold leading-none text-white">
+          {displayRating}
+        </span>
+        <span className="font-['Inter',sans-serif] text-[10px] tracking-[0.1em] text-[rgba(240,232,255,0.45)]">
+          /5
+        </span>
       </div>
     </div>
   )
+}
+
+function scoreToStars(score) {
+  return String(Math.max(1, Math.min(5, Math.round(score / 2))))
 }
 
 // ─── Format runtime ───────────────────────────────────────────────────────────
@@ -138,6 +158,7 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
   )
   const [imgLoaded, setImgLoaded] = useState(false)
   const [selectedTrailer, setSelectedTrailer] = useState(0)
+  const [hoveredRating, setHoveredRating] = useState(0)
   const userId = authUser?.id ?? authUser?._id ?? null
   const [personalRatingState, setPersonalRatingState] = useState({
     userId: null,
@@ -201,7 +222,7 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
         setPersonalRatingState({
           userId,
           rating: rating?.rating ?? null,
-          selectedRating: rating?.rating ? String(rating.rating) : '',
+          selectedRating: rating?.rating ? scoreToStars(rating.rating) : '',
           loading: false,
           submitting: false,
           error: null,
@@ -244,13 +265,14 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
 
   const handleRatingSubmit = async (event) => {
     event.preventDefault()
-    const score = Number(visiblePersonalRatingState.selectedRating)
+    const stars = Number(visiblePersonalRatingState.selectedRating)
+    const score = stars * 2
     if (
       submittingUserIdRef.current === userId ||
       !userId ||
-      !Number.isInteger(score) ||
-      score < 1 ||
-      score > 10
+      !Number.isInteger(stars) ||
+      stars < 1 ||
+      stars > 5
     ) {
       return
     }
@@ -273,7 +295,7 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
           ...current,
           userId,
           rating: response.rating.rating,
-          selectedRating: String(response.rating.rating),
+          selectedRating: scoreToStars(response.rating.rating),
           submitting: false,
           error: null,
           success: wasUpdate ? 'Your rating was updated.' : 'Your rating was saved.',
@@ -478,7 +500,9 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
               {loading ? (
                 <Shimmer w="110px" h="110px" />
               ) : movie ? (
-                <RatingRing rating={movie.communityRating?.average ?? null} />
+                <CommunityRatingStars
+                  rating={movie.communityRating?.average ?? null}
+                />
               ) : (
                 <p className="m-0 text-[11px] text-[rgba(240,232,255,0.45)]">
                   Community rating unavailable.
@@ -519,33 +543,63 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
                       className="flex w-full items-center gap-2"
                       onSubmit={handleRatingSubmit}
                     >
-                      <label className="sr-only" htmlFor="community-rating">
-                        Your rating from 1 to 10
-                      </label>
-                      <select
-                        id="community-rating"
-                        value={visiblePersonalRatingState.selectedRating}
-                        onChange={(event) =>
-                          setPersonalRatingState((current) => ({
-                            ...current,
-                            userId,
-                            selectedRating: event.target.value,
-                            error: null,
-                            success: null,
-                          }))
-                        }
+                      <fieldset
+                        className="flex min-w-0 flex-1 items-center gap-1 border-0 p-0"
                         disabled={visiblePersonalRatingState.submitting}
-                        className="min-w-0 flex-1 rounded-md border border-[rgba(180,140,255,0.2)] bg-[#100b20] px-2 py-2 font-['Inter',sans-serif] text-xs text-white focus:border-[#c084fc] focus:outline-none"
                       >
-                        <option value="">Select a rating</option>
-                        {Array.from({ length: 10 }, (_, index) => index + 1).map(
-                          (score) => (
-                            <option key={score} value={score}>
-                              {score} / 10
-                            </option>
+                        <legend className="sr-only">Rate this production</legend>
+                        {Array.from({ length: 5 }, (_, index) => {
+                          const stars = index + 1
+                          const selected =
+                            Number(visiblePersonalRatingState.selectedRating) >=
+                            stars
+                          const highlighted =
+                            (hoveredRating ||
+                              Number(visiblePersonalRatingState.selectedRating)) >=
+                            stars
+                          return (
+                            <label
+                              key={stars}
+                              className="cursor-pointer rounded-sm"
+                              onMouseEnter={() => setHoveredRating(stars)}
+                              onMouseLeave={() => setHoveredRating(0)}
+                            >
+                              <input
+                                type="radio"
+                                name="community-rating"
+                                value={stars}
+                                aria-label={`${stars} ${
+                                  stars === 1 ? 'star' : 'stars'
+                                }`}
+                                checked={
+                                  visiblePersonalRatingState.selectedRating ===
+                                  String(stars)
+                                }
+                                onChange={(event) =>
+                                  setPersonalRatingState((current) => ({
+                                    ...current,
+                                    userId,
+                                    selectedRating: event.target.value,
+                                    error: null,
+                                    success: null,
+                                  }))
+                                }
+                                className="peer sr-only"
+                              />
+                              <span
+                                aria-hidden="true"
+                                className={`inline-block rounded-sm px-0.5 text-[24px] leading-none transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#67e8f9] peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-[#100b20] ${
+                                  highlighted || selected
+                                    ? 'text-[#fbbf24]'
+                                    : 'text-[rgba(240,232,255,0.3)]'
+                                }`}
+                              >
+                                ★
+                              </span>
+                            </label>
                           )
-                        )}
-                      </select>
+                        })}
+                      </fieldset>
                       <button
                         type="submit"
                         disabled={
