@@ -92,6 +92,16 @@ export const getSidebar = () =>
   api.get('/sidebar').then((res) => res.data.categories)
 export const getPageBySlug = (slug) =>
   api.get(`/page/${slug}`).then((res) => res.data)
+export const getMyCommunityRating = (productionId) =>
+  api
+    .get(`/movies/${productionId}/ratings/me`)
+    .then((res) => res.data)
+export const putMyCommunityRating = async (productionId, rating) => {
+  await ensureCsrfToken()
+  return api
+    .put(`/movies/${productionId}/ratings/me`, { rating })
+    .then((res) => res.data)
+}
 
 // ─── Soundtrack ───────────────────────────────────────────────────────────────
 
@@ -137,7 +147,16 @@ export const getCharacterBySlug = (slug) =>
 
 // ─── Authentication ─────────────────────────────────────────────────────────
 
-const ensureCsrfToken = () => api.get('/csrf-token', { _skipAuthRefresh: true })
+const hasCsrfToken = () =>
+  typeof document !== 'undefined' &&
+  document.cookie
+    .split('; ')
+    .some((cookie) => cookie.startsWith('XSRF-TOKEN=') && cookie.length > 11)
+
+const ensureCsrfToken = () =>
+  hasCsrfToken()
+    ? Promise.resolve()
+    : api.get('/csrf-token', { _skipAuthRefresh: true })
 
 export const registerUser = async (payload) => {
   const validated = validateData(registerRequestSchema, payload, 'Register')

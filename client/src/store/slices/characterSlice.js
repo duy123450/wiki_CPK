@@ -58,6 +58,11 @@ const characterSlice = createSlice({
       state.movieStatus = 'idle'
       state.movieError = null
     },
+    updateMovieCommunityRating(state, action) {
+      if (state.movie) {
+        state.movie.communityRating = action.payload
+      }
+    },
     clearAllCharacterCache(state) {
       state.bySlug = {}
       state.status = {}
@@ -101,5 +106,10 @@ const characterSlice = createSlice({
   },
 })
 
-export const { clearCharacterCache, clearMovieCache, clearAllCharacterCache } = characterSlice.actions
+export const {
+  clearCharacterCache,
+  clearMovieCache,
+  clearAllCharacterCache,
+  updateMovieCommunityRating,
+} = characterSlice.actions
 export default characterSlice.reducer

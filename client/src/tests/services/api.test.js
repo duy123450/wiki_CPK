@@ -22,6 +22,65 @@ const { mockInstance } = vi.hoisted(() => {
   return { mockInstance }
 })
 
+describe('community ratings', () => {
+  it('gets the authenticated user rating using the Task 2 route and response shape', async () => {
+    const data = {
+      rating: { productionId: 'production-1', rating: 7, updatedAt: '2026-01-01' },
+    }
+    mockAxiosInstance.get.mockResolvedValueOnce({ data })
+
+    await expect(api.getMyCommunityRating('production-1')).resolves.toEqual(data)
+    expect(mockAxiosInstance.get).toHaveBeenCalledWith(
+      '/movies/production-1/ratings/me'
+    )
+  })
+
+  it('primes the CSRF cookie before the first rating PUT', async () => {
+    const data = {
+      rating: { productionId: 'production-1', rating: 8, updatedAt: '2026-01-01' },
+      communityRating: { average: 8, count: 1 },
+    }
+    mockAxiosInstance.get.mockResolvedValueOnce({ data: {} })
+    mockAxiosInstance.put.mockResolvedValueOnce({ data })
+
+    await expect(
+      api.putMyCommunityRating('production-1', 8)
+    ).resolves.toEqual(data)
+    expect(mockAxiosInstance.get).toHaveBeenCalledWith('/csrf-token', {
+      _skipAuthRefresh: true,
+    })
+    expect(mockAxiosInstance.get.mock.invocationCallOrder[0]).toBeLessThan(
+      mockAxiosInstance.put.mock.invocationCallOrder[0]
+    )
+    expect(mockAxiosInstance.put).toHaveBeenCalledWith(
+      '/movies/production-1/ratings/me',
+      { rating: 8 }
+    )
+  })
+
+  it('reuses an existing CSRF cookie instead of priming it again', async () => {
+    document.cookie = 'XSRF-TOKEN=existing-token; path=/'
+    mockAxiosInstance.put.mockResolvedValueOnce({
+      data: {
+        rating: {
+          productionId: 'production-1',
+          rating: 8,
+          updatedAt: '2026-01-01',
+        },
+        communityRating: { average: 8, count: 1 },
+      },
+    })
+
+    await api.putMyCommunityRating('production-1', 8)
+
+    expect(mockAxiosInstance.get).not.toHaveBeenCalled()
+    expect(mockAxiosInstance.put).toHaveBeenCalledWith(
+      '/movies/production-1/ratings/me',
+      { rating: 8 }
+    )
+  })
+})
+
 vi.mock('axios', () => {
   return {
     default: {
@@ -39,11 +98,13 @@ beforeEach(() => {
   mockAxiosInstance.post.mockClear()
   mockAxiosInstance.put.mockClear()
   mockAxiosInstance.request.mockClear()
+  document.cookie = 'XSRF-TOKEN=; Max-Age=0; path=/'
 })
 
 afterEach(() => {
   window.localStorage.clear()
   clearAccessToken()
+  document.cookie = 'XSRF-TOKEN=; Max-Age=0; path=/'
 })
 
 
@@ -54,6 +115,9 @@ describe('axios instance', () => {
     expect(axios.create).toHaveBeenLastCalledWith({
       baseURL: api.API_BASE_URL,
       withCredentials: true,
+      withXSRFToken: true,
+      xsrfCookieName: 'XSRF-TOKEN',
+      xsrfHeaderName: 'X-XSRF-TOKEN',
     })
   })
 })
@@ -166,13 +230,17 @@ describe('registerUser', () => {
     const response = { user: { username: 'testuser' }, token: 'abc' }
     mockAxiosInstance.post.mockResolvedValueOnce({ data: response })
     const result = await api.registerUser(payload)
+    expect(mockAxiosInstance.get).toHaveBeenCalledWith('/csrf-token', {
+      _skipAuthRefresh: true,
+    })
     expect(mockAxiosInstance.post).toHaveBeenCalledWith(
       '/auth/register',
       {
         username: payload.username,
         email: payload.email,
         password: payload.password,
-      }
+      },
+      { _skipAuthRefresh: true }
     )
     expect(result).toEqual(response)
   })
@@ -184,7 +252,14 @@ describe('loginUser', () => {
     const response = { user: { username: 'testuser' }, token: 'abc' }
     mockAxiosInstance.post.mockResolvedValueOnce({ data: response })
     const result = await api.loginUser(payload)
-    expect(mockAxiosInstance.post).toHaveBeenCalledWith('/auth/login', payload)
+    expect(mockAxiosInstance.get).toHaveBeenCalledWith('/csrf-token', {
+      _skipAuthRefresh: true,
+    })
+    expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+      '/auth/login',
+      payload,
+      { _skipAuthRefresh: true }
+    )
     expect(result).toEqual(response)
   })
 })

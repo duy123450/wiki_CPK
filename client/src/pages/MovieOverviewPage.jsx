@@ -1,6 +1,12 @@
 /* eslint-disable react-hooks/purity */
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
+import { useAppDispatch, useAppSelector } from '../store/hooks'
+import {
+  getMyCommunityRating,
+  putMyCommunityRating,
+} from '../services/api'
+import { updateMovieCommunityRating } from '../store/slices/characterSlice'
 import useMovieInfo from '../hooks/useMovieInfo'
 import useReveal from '../hooks/useReveal'
 import { getYoutubeId } from '../utils/youtubeUtils'
@@ -75,7 +81,7 @@ function Shimmer({ w, h }) {
 
 // ─── Rating ring ──────────────────────────────────────────────────────────────
 function RatingRing({ rating }) {
-  const pct = (rating / 10) * 100
+  const pct = typeof rating === 'number' ? (rating / 10) * 100 : 0
   const circ = 2 * Math.PI * 44
   return (
     <div className="relative h-[110px] w-[110px]">
@@ -96,7 +102,7 @@ function RatingRing({ rating }) {
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="font-['Inter',sans-serif] text-[26px] font-bold leading-none text-white">{rating?.toFixed(1) ?? '—'}</span>
+        <span className="font-['Inter',sans-serif] text-[26px] font-bold leading-none text-white">{typeof rating === 'number' ? rating.toFixed(1) : '—'}</span>
         <span className="font-['Inter',sans-serif] text-[10px] tracking-[0.1em] text-[rgba(240,232,255,0.45)]">/10</span>
       </div>
     </div>
@@ -123,9 +129,177 @@ const TRAILER_LABELS = [
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 export default function MovieOverviewPage({ sidebarCollapsed }) {
+  const dispatch = useAppDispatch()
   const { data: movie, loading, error } = useMovieInfo()
+  const authUser = useAppSelector((state) => state.auth.user)
+  const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated)
+  const isRestoringSession = useAppSelector(
+    (state) => state.auth.isRestoringSession
+  )
   const [imgLoaded, setImgLoaded] = useState(false)
   const [selectedTrailer, setSelectedTrailer] = useState(0)
+  const userId = authUser?.id ?? authUser?._id ?? null
+  const [personalRatingState, setPersonalRatingState] = useState({
+    userId: null,
+    rating: null,
+    selectedRating: '',
+    loading: false,
+    submitting: false,
+    error: null,
+    success: null,
+  })
+  const submittingUserIdRef = useRef(null)
+  const activeUserIdRef = useRef(userId)
+
+  useEffect(() => {
+    let active = true
+    activeUserIdRef.current = userId
+
+    if (isRestoringSession) {
+      setPersonalRatingState({
+        userId: null,
+        rating: null,
+        selectedRating: '',
+        loading: false,
+        submitting: false,
+        error: null,
+        success: null,
+      })
+      return () => {
+        active = false
+      }
+    }
+
+    if (!isAuthenticated || !userId || !movie?._id) {
+      setPersonalRatingState({
+        userId: null,
+        rating: null,
+        selectedRating: '',
+        loading: false,
+        submitting: false,
+        error: null,
+        success: null,
+      })
+      return () => {
+        active = false
+      }
+    }
+
+    setPersonalRatingState({
+      userId,
+      rating: null,
+      selectedRating: '',
+      loading: true,
+      submitting: false,
+      error: null,
+      success: null,
+    })
+
+    getMyCommunityRating(movie._id)
+      .then(({ rating }) => {
+        if (!active) return
+        setPersonalRatingState({
+          userId,
+          rating: rating?.rating ?? null,
+          selectedRating: rating?.rating ? String(rating.rating) : '',
+          loading: false,
+          submitting: false,
+          error: null,
+          success: null,
+        })
+      })
+      .catch((requestError) => {
+        if (!active) return
+        setPersonalRatingState({
+          userId,
+          rating: null,
+          selectedRating: '',
+          loading: false,
+          submitting: false,
+          error:
+            requestError.response?.data?.msg ||
+            requestError.response?.data?.message ||
+            'Could not load your rating. You can still submit a rating.',
+          success: null,
+        })
+      })
+
+    return () => {
+      active = false
+    }
+  }, [isAuthenticated, isRestoringSession, movie?._id, userId])
+
+  const visiblePersonalRatingState =
+    !isRestoringSession && personalRatingState.userId === userId
+      ? personalRatingState
+      : {
+          userId,
+          rating: null,
+          selectedRating: '',
+          loading: !isRestoringSession && isAuthenticated && Boolean(userId),
+          submitting: false,
+          error: null,
+          success: null,
+        }
+
+  const handleRatingSubmit = async (event) => {
+    event.preventDefault()
+    const score = Number(visiblePersonalRatingState.selectedRating)
+    if (
+      submittingUserIdRef.current === userId ||
+      !userId ||
+      !Number.isInteger(score) ||
+      score < 1 ||
+      score > 10
+    ) {
+      return
+    }
+
+    submittingUserIdRef.current = userId
+    const wasUpdate = visiblePersonalRatingState.rating !== null
+    setPersonalRatingState((current) => ({
+      ...current,
+      userId,
+      submitting: true,
+      error: null,
+      success: null,
+    }))
+
+    try {
+      const response = await putMyCommunityRating(movie._id, score)
+      dispatch(updateMovieCommunityRating(response.communityRating))
+      if (activeUserIdRef.current === userId) {
+        setPersonalRatingState((current) => ({
+          ...current,
+          userId,
+          rating: response.rating.rating,
+          selectedRating: String(response.rating.rating),
+          submitting: false,
+          error: null,
+          success: wasUpdate ? 'Your rating was updated.' : 'Your rating was saved.',
+        }))
+      }
+    } catch (requestError) {
+      if (activeUserIdRef.current === userId) {
+        setPersonalRatingState((current) => ({
+          ...current,
+          userId,
+          submitting: false,
+          error:
+            requestError.response?.data?.msg ||
+            requestError.response?.data?.message ||
+            (requestError.response?.status === 429
+              ? 'Too many rating submissions. Please try again later.'
+              : 'Could not save your rating. Please try again.'),
+          success: null,
+        }))
+      }
+    } finally {
+      if (submittingUserIdRef.current === userId) {
+        submittingUserIdRef.current = null
+      }
+    }
+  }
 
   const trailers = useMemo(() => {
     const urls = movie?.details?.trailerUrl ?? []
@@ -303,10 +477,110 @@ export default function MovieOverviewPage({ sidebarCollapsed }) {
               </header>
               {loading ? (
                 <Shimmer w="110px" h="110px" />
+              ) : movie ? (
+                <RatingRing rating={movie.communityRating?.average ?? null} />
               ) : (
-                <RatingRing rating={movie?.rating} />
+                <p className="m-0 text-[11px] text-[rgba(240,232,255,0.45)]">
+                  Community rating unavailable.
+                </p>
               )}
-              <p className="m-0 text-[11px] italic tracking-[0.08em] text-[rgba(240,232,255,0.2)]">Fan & critic aggregate</p>
+              {movie && (
+                <>
+                  {typeof movie.communityRating?.count === 'number' ? (
+                    <p className="m-0 text-[11px] italic tracking-[0.08em] text-[rgba(240,232,255,0.45)]">
+                      {movie.communityRating.count}{' '}
+                      {movie.communityRating.count === 1 ? 'rating' : 'ratings'}
+                    </p>
+                  ) : (
+                    <p className="m-0 text-[11px] italic tracking-[0.08em] text-[rgba(240,232,255,0.45)]">
+                      Rating count unavailable.
+                    </p>
+                  )}
+                  {movie.communityRating?.average === null &&
+                    movie.communityRating?.count === 0 && (
+                      <p className="m-0 text-[11px] text-[rgba(240,232,255,0.45)]">
+                        Be the first to rate this production!
+                      </p>
+                    )}
+                </>
+              )}
+              {isRestoringSession ? (
+                <p className="m-0 text-[11px] text-[rgba(240,232,255,0.45)]" role="status">
+                  Checking sign-in status…
+                </p>
+              ) : isAuthenticated && userId ? (
+                visiblePersonalRatingState.loading ? (
+                  <p className="m-0 text-[11px] text-[rgba(240,232,255,0.45)]" role="status">
+                    Loading your rating…
+                  </p>
+                ) : (
+                  <>
+                    <form
+                      className="flex w-full items-center gap-2"
+                      onSubmit={handleRatingSubmit}
+                    >
+                      <label className="sr-only" htmlFor="community-rating">
+                        Your rating from 1 to 10
+                      </label>
+                      <select
+                        id="community-rating"
+                        value={visiblePersonalRatingState.selectedRating}
+                        onChange={(event) =>
+                          setPersonalRatingState((current) => ({
+                            ...current,
+                            userId,
+                            selectedRating: event.target.value,
+                            error: null,
+                            success: null,
+                          }))
+                        }
+                        disabled={visiblePersonalRatingState.submitting}
+                        className="min-w-0 flex-1 rounded-md border border-[rgba(180,140,255,0.2)] bg-[#100b20] px-2 py-2 font-['Inter',sans-serif] text-xs text-white focus:border-[#c084fc] focus:outline-none"
+                      >
+                        <option value="">Select a rating</option>
+                        {Array.from({ length: 10 }, (_, index) => index + 1).map(
+                          (score) => (
+                            <option key={score} value={score}>
+                              {score} / 10
+                            </option>
+                          )
+                        )}
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={
+                          visiblePersonalRatingState.submitting ||
+                          !visiblePersonalRatingState.selectedRating
+                        }
+                        className="shrink-0 rounded-md border border-[rgba(192,132,252,0.35)] bg-[rgba(192,132,252,0.12)] px-2 py-2 font-['Inter',sans-serif] text-[9px] uppercase tracking-[0.08em] text-[#e9d5ff] transition-colors hover:bg-[rgba(192,132,252,0.2)] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {visiblePersonalRatingState.submitting
+                          ? 'Saving…'
+                          : visiblePersonalRatingState.rating !== null
+                            ? 'Update rating'
+                            : 'Submit rating'}
+                      </button>
+                    </form>
+                    {visiblePersonalRatingState.error && (
+                      <p className="m-0 text-[11px] text-[#fca5a5]" role="alert">
+                        {visiblePersonalRatingState.error}
+                      </p>
+                    )}
+                    {visiblePersonalRatingState.success && (
+                      <p className="m-0 text-[11px] text-[#86efac]" role="status">
+                        {visiblePersonalRatingState.success}
+                      </p>
+                    )}
+                  </>
+                )
+              ) : (
+                <Link
+                  to="/auth"
+                  className="font-['Inter',sans-serif] text-[11px] text-[#c084fc] underline underline-offset-2"
+                >
+                  Log in to rate
+                </Link>
+              )}
             </div>
           </Reveal>
         </div>

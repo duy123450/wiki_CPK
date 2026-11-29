@@ -1,4 +1,10 @@
-import characterReducer, { clearCharacterCache, clearMovieCache, clearAllCharacterCache } from '../../store/slices/characterSlice';
+import { describe, expect, it } from 'vitest'
+import characterReducer, {
+  clearCharacterCache,
+  clearMovieCache,
+  clearAllCharacterCache,
+  updateMovieCommunityRating,
+} from '../../store/slices/characterSlice';
 
 const initialState = {
   bySlug: {},
@@ -40,6 +46,24 @@ describe('characterSlice Reducer', () => {
     expect(nextState.movie).toBeNull();
     expect(nextState.movieStatus).toBe('idle');
     expect(nextState.movieError).toBeNull();
+  });
+
+  it('should synchronize the server-provided community aggregate in the movie cache', () => {
+    const state = {
+      ...initialState,
+      movie: {
+        title: 'Test Movie',
+        communityRating: { average: 6, count: 2 },
+      },
+    };
+    const aggregate = { average: 7.5, count: 4 };
+
+    const nextState = characterReducer(
+      state,
+      updateMovieCommunityRating(aggregate)
+    );
+
+    expect(nextState.movie.communityRating).toEqual(aggregate);
   });
 
   it('should handle clearAllCharacterCache', () => {
