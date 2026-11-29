@@ -160,7 +160,7 @@ export default function CharacterPage({ sidebarCollapsed }) {
               )}
 
               {c.origin && (
-                <dl className="m-0 flex flex-col gap-2 border-t border-solid border-[rgba(180,140,255,0.12)] pt-2">
+                <dl className="m-0 flex flex-col gap-2 border-0 border-t border-solid border-[rgba(180,140,255,0.12)] pt-2">
                   <StatRow label="Location" value={c.origin.location} />
                   <StatRow label="Birthday" value={c.origin.birthday} />
                   <StatRow label="Race" value={c.origin.race} />
@@ -168,7 +168,7 @@ export default function CharacterPage({ sidebarCollapsed }) {
               )}
 
               {c.metadata && (
-                <dl className="m-0 flex flex-col gap-2 border-t border-solid border-[rgba(180,140,255,0.12)] pt-2">
+                <dl className="m-0 flex flex-col gap-2 border-0 border-t border-solid border-[rgba(180,140,255,0.12)] pt-2">
                   <StatRow label="Alias" value={c.metadata.alias} />
                   <StatRow label="Occupation" value={c.metadata.occupation} />
                   {c.metadata.family &&

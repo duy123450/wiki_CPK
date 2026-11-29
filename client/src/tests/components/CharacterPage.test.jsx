@@ -43,8 +43,12 @@ const character = {
   ],
 }
 
-const renderPage = () => {
-  useCharacter.mockReturnValue({ character, loading: false, error: null })
+const renderPage = (characterData = character) => {
+  useCharacter.mockReturnValue({
+    character: characterData,
+    loading: false,
+    error: null,
+  })
   return render(
     <MemoryRouter initialEntries={['/wiki/characters/kaguya']}>
       <Routes>
@@ -73,6 +77,70 @@ describe('CharacterPage', () => {
       'href',
       '/wiki/characters/iroha'
     )
+  })
+
+  it('renders the four corner ornaments as open L-shaped brackets', () => {
+    renderPage()
+
+    const frame = screen.getByAltText('character view 1').parentElement
+    const brackets = Array.from(frame.children).filter((child) =>
+      child.classList.contains('border-0')
+    )
+    const corners = [
+      ['left-2', 'top-2', 'border-l-[1.5px]', 'border-t-[1.5px]'],
+      ['right-2', 'top-2', 'border-r-[1.5px]', 'border-t-[1.5px]'],
+      ['bottom-2', 'left-2', 'border-b-[1.5px]', 'border-l-[1.5px]'],
+      ['bottom-2', 'right-2', 'border-b-[1.5px]', 'border-r-[1.5px]'],
+    ]
+
+    expect(brackets).toHaveLength(4)
+    for (const corner of corners) {
+      expect(
+        brackets.some((bracket) =>
+          corner.every((className) => bracket.classList.contains(className))
+        )
+      ).toBe(true)
+    }
+  })
+
+  it('keeps information groups separated by top dividers without enclosing borders', () => {
+    const { container } = renderPage({
+      ...character,
+      origin: { location: 'Tokyo', birthday: 'May 11', race: 'Human' },
+      metadata: {
+        alias: 'IroP',
+        occupation: 'Producer',
+        family: { mother: 'Momiji' },
+      },
+    })
+
+    const panel = screen.getByText('Test Voice Actor').closest('aside').children[1]
+    const groups = panel.querySelectorAll('dl')
+
+    expect(groups).toHaveLength(2)
+    for (const group of groups) {
+      expect(group).toHaveClass(
+        'm-0',
+        'flex',
+        'flex-col',
+        'gap-2',
+        'border-0',
+        'border-t',
+        'border-solid',
+        'pt-2'
+      )
+      expect(group).not.toHaveClass('border', 'border-l', 'border-r', 'border-b')
+    }
+    expect(panel).toHaveClass(
+      'rounded-xl',
+      'border',
+      'border-solid',
+      'border-[rgba(180,140,255,0.12)]',
+      'bg-[rgba(255,255,255,0.03)]',
+      'p-5'
+    )
+    expect(container).toHaveTextContent('Tokyo')
+    expect(container).toHaveTextContent('IroP')
   })
 
   it('preserves image switching and its 260 ms fade behavior', async () => {

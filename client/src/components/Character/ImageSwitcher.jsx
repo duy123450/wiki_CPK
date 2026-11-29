@@ -34,10 +34,10 @@ export default function ImageSwitcher({ images }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-solid border-[rgba(180,140,255,0.12)] bg-[rgba(10,8,28,0.8)]">
-        <div className="pointer-events-none absolute left-2 top-2 z-[3] h-[18px] w-[18px] border-l-[1.5px] border-t-[1.5px] border-solid border-[#e8c97a]" />
-        <div className="pointer-events-none absolute right-2 top-2 z-[3] h-[18px] w-[18px] border-r-[1.5px] border-t-[1.5px] border-solid border-[#e8c97a]" />
-        <div className="pointer-events-none absolute bottom-2 left-2 z-[3] h-[18px] w-[18px] border-b-[1.5px] border-l-[1.5px] border-solid border-[#e8c97a]" />
-        <div className="pointer-events-none absolute bottom-2 right-2 z-[3] h-[18px] w-[18px] border-b-[1.5px] border-r-[1.5px] border-solid border-[#e8c97a]" />
+        <div className="pointer-events-none absolute left-2 top-2 z-[3] h-[18px] w-[18px] border-0 border-l-[1.5px] border-t-[1.5px] border-solid border-[#e8c97a]" />
+        <div className="pointer-events-none absolute right-2 top-2 z-[3] h-[18px] w-[18px] border-0 border-r-[1.5px] border-t-[1.5px] border-solid border-[#e8c97a]" />
+        <div className="pointer-events-none absolute bottom-2 left-2 z-[3] h-[18px] w-[18px] border-0 border-b-[1.5px] border-l-[1.5px] border-solid border-[#e8c97a]" />
+        <div className="pointer-events-none absolute bottom-2 right-2 z-[3] h-[18px] w-[18px] border-0 border-b-[1.5px] border-r-[1.5px] border-solid border-[#e8c97a]" />
         <img
           key={active}
           src={images[active].url}
