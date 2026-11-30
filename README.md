@@ -37,12 +37,12 @@ No deadline. No team. Just code, ship, iterate. 🚀
 - **Real-time Updates:** Live user counter + socket.io
 - **Music Player:** YouTube iframe, shuffle/loop, timeline control
 - **Synchronized Lyrics:** Millisecond-precise lyrics highlight + auto-scroll (Japanese, Romaji, Vietnamese)
-- **Responsive UI:** React + CSS
-- **Solid fundamentals:** Zod validation, rate limiting, input sanitization, custom error classes, 352+ tests
+- **Responsive UI:** React, Tailwind CSS, and component styles
+- **Quality and security controls:** Route-level Zod validation, rate limiting, custom error handling, and automated tests. The current inventory is 49 server, 41 client, and 7 Playwright test files; these are file counts, not a current test-run result. See the [Test Plan](docs/TEST_PLAN.md).
 
 ## 🛠️ Tech Stack
 
-**Frontend:** React (Vite) | RTK | React Hook Form | Lucide React | Socket.io-client | React Router DOM | Axios | Zod | Vitest/RTL | Playwright (E2E)
+**Frontend:** React (Vite) | Tailwind CSS | Redux Toolkit | React Hook Form | Lucide React | Socket.io-client | React Router DOM | Axios | Zod | Vitest/RTL | Playwright (E2E)
 
 **Backend:** Node.js | Express | MongoDB (Mongoose) | Redis | Zod | Socket.io | Passport.js | Argon2/JWT/Helmet/CORS | Multer/Cloudinary | Jest/Supertest
 
@@ -54,7 +54,8 @@ No deadline. No team. Just code, ship, iterate. 🚀
 ┌─────────────────────────────────────────────────────────────────┐
 │                          Browser (Client)                       │
 │  React (Vite) + RTK + React Router + Socket.io-client           │
-│  - Auth: JWT tokens stored in localStorage                      │
+│  - Auth: access token in module memory; refresh token in         │
+│    an HttpOnly cookie                                            │
 │  - Real-time: User counter, live indicators via Socket.io       │
 │  - UI: Components in /src/components, Pages in /src/pages       │
 └─────────────────────────────────────────────────────────────────┘
@@ -62,9 +63,9 @@ No deadline. No team. Just code, ship, iterate. 🚀
 ┌─────────────────────────────────────────────────────────────────┐
 │                     Express API (Backend)                       │
 │  Node.js + Express + Socket.io + Passport.js                    │
-│  - Routes: /api/v1/wiki/* (wiki, auth, characters, etc.)        │
+│  - Routes: /api/v1/wiki/* plus /api/v1/legal/* and /api/v1/admin│
 │  - Auth: JWT + OAuth (Google, X, Discord, GitHub)               │
-│  - Rate Limiting: Leaky bucket middleware (Redis)               │
+│  - Rate Limiting: global and selected route limits (Redis)      │
 │  - Middleware: Auth, RBAC, validation, error handling           │
 │  - Modules: Modular by domain (auth/, wiki/, characters/, etc.) │
 └─────────────────────────────────────────────────────────────────┘
@@ -76,11 +77,12 @@ No deadline. No team. Just code, ship, iterate. 🚀
 │  - Indexes: Optimized for queries and sorting                   │
 └─────────────────────────────────────────────────────────────────┘
 
-Optional Services:
-- Redis: Session storage + rate-limiting cache
-- Cloudinary: Image hosting & CDN
-- OAuth Providers: Google, X (Twitter), Discord, GitHub
-- YouTube API: Soundtrack playback (iframe)
+External services and configuration:
+- MongoDB: application data (required)
+- Redis: rate limits, revocation, OAuth state, and cache
+- Cloudinary: avatar upload storage (credentials are required by server env validation)
+- OAuth providers: Google, X (Twitter), Discord, GitHub (provider credentials are optional)
+- YouTube: soundtrack playback through the embedded player
 ```
 
 **Request-Response Cycle:**
@@ -103,11 +105,9 @@ JSON Response → React State (Redux/Context) → Re-render
 
 ## 📦 Installation
 
-**Prerequisites:** Node.js 16+, MongoDB (local or Atlas)
+**Prerequisites:** Node.js 20.19+ (or 22.12+), MongoDB, and npm. The API defaults to Redis at `redis://localhost:6379`; Redis is used by rate limits, token revocation, OAuth state, and caching.
 
-**Optional:** Redis (for sessions), Cloudinary (image hosting), OAuth keys
-
-App works without them — just configure `.env` and run.
+Cloudinary credentials are required by the server's environment validation. OAuth provider credentials are optional; only providers with configured credentials can be used.
 
 ### 1. Clone
 
@@ -126,26 +126,26 @@ npm install
 `.env` config:
 
 ```env
-# ─── Core ────────────────────────────────────────────────────────────────────
-PORT=3000
-NODE_ENV=development
-MONGO_URI=your_mongodb_uri
+# Required (secret values must be at least 32 characters outside tests)
+MONGO_URI=mongodb://localhost:27017/wiki_cpk
 FRONTEND_URL=http://localhost:5173
-
-# ─── Redis (optional) ────────────────────────────────────────────────────────
-REDIS_URL=redis://localhost:6379
-
-# ─── Session & JWT ───────────────────────────────────────────────────────────
-SESSION_SECRET=your_session_secret
-JWT_ACCESS_SECRET=your_access_secret
-JWT_REFRESH_SECRET=your_refresh_secret
-JWT_ACCESS_LIFETIME=15m
-JWT_REFRESH_LIFETIME=30d
-
-# ─── Cloudinary ──────────────────────────────────────────────────────────────
+SESSION_SECRET=replace_with_a_random_secret_at_least_32_chars
+JWT_ACCESS_SECRET=replace_with_a_random_secret_at_least_32_chars
+JWT_REFRESH_SECRET=replace_with_a_random_secret_at_least_32_chars
 CLOUD_NAME=your_cloud_name
 API_KEY=your_api_key
 API_SECRET=your_api_secret
+
+# Optional; defaults to redis://localhost:6379
+REDIS_URL=redis://localhost:6379
+
+# Optional; defaults to PORT=3000, NODE_ENV=development,
+# JWT_ACCESS_LIFETIME=15m, JWT_REFRESH_LIFETIME=30d
+PORT=3000
+NODE_ENV=development
+
+# Optional: enables the additional Admin MTD route gate; 32+ characters
+ADMIN_SECRET_PEPPER=
 
 # ─── Google OAuth (optional) ─────────────────────────────────────────────────
 GOOGLE_CLIENT_ID=your_google_id
@@ -184,56 +184,58 @@ cd ../client
 npm install
 ```
 
-`.env` config:
+`.env` config for local development:
 
 ```env
 VITE_API_BASE_URL=http://localhost:3000/api/v1/wiki
-VITE_AUTH_TOKEN_KEY=cpkAuthToken
 VITE_DRAGON_ENABLED_KEY=cpkDragonCursorEnabled
 VITE_OPEN_CATEGORY_COOKIE=cpkSidebarOpenCategory
 ```
 
+The development Vite server proxies `/api` requests to `http://localhost:3000`. In production, the client uses the same-origin `/api/v1/wiki` path; the tracked Vercel rewrite forwards API paths to the configured backend. Set deployment environment values in the hosting environment rather than committing secrets.
+
 ## 🏃 Running the Application
 
-**Backend:** `cd server && npm run dev`
+In one terminal, from the repository root:
 
-**Frontend:** `cd client && npm run dev`
+```bash
+cd server
+npm run dev
+```
+
+In a second terminal, from the repository root:
+
+```bash
+cd client
+npm run dev
+```
 
 ## 📡 API Overview
 
-Wiki endpoints are prefixed with `/api/v1/wiki`; the Admin API is separate. See [server/modules/](server/modules/) for full route definitions and the [Security Defense guide](docs/security_defense.md) for Admin API details.
+The following paths are mounted in the current Express application: wiki routes use `/api/v1/wiki`, legal documents use `/api/v1/legal`, and the Admin API is separate. See [server/modules/](server/modules/) for middleware and controller details and the [Security Defense guide](docs/security_defense.md) for Admin API security notes.
 
-| Module                | Endpoint                      | Methods | Description                                 |
-| --------------------- | ----------------------------- | ------- | ------------------------------------------- |
-| **Auth**        | `/auth/register`            | POST    | Register with email/password                |
-|                       | `/auth/login`               | POST    | Login with email/password                   |
-|                       | `/auth/logout`              | POST    | Logout (invalidate JWT)                     |
-|                       | `/auth/{provider}`          | GET     | OAuth redirect (google/x/discord/github)    |
-|                       | `/auth/{provider}/callback` | GET     | OAuth callback handler                      |
-| **Characters**  | `/characters`               | GET     | List all characters (paginated, filterable) |
-|                       | `/characters/{id}`          | GET     | Get character by ID                         |
-| **Wiki/Movies** | `/movies`                   | GET     | List all movies                             |
-|                       | `/movies/{id}`              | GET     | Get movie details                           |
-|                       | `/categories`               | GET     | List wiki categories                        |
-| **Soundtracks** | `/soundtracks`              | GET     | List all soundtracks                        |
-|                       | `/soundtracks/{id}`         | GET     | Get soundtrack + lyrics                     |
-| **Legal**       | `/legal/{type}`             | GET     | Get legal document (tos, privacy, etc.)     |
-|                       |                               |         | Query params:`?lang=en` or `?lang=vi`   |
+Braces in the endpoint table group alternatives and are not literal path characters; `:slug`, `:type`, and `:productionId` are route parameters.
+
+| Module | Endpoint | Methods | Description |
+| --- | --- | --- | --- |
+| **Auth** | `/api/v1/wiki/auth/{register,login,refresh,logout}` | POST | Local registration, login, refresh, and logout |
+|  | `/api/v1/wiki/auth/{google,x,discord,github}` and `/api/v1/wiki/auth/{provider}/callback` | GET | OAuth redirects and callbacks; available only when provider configuration is present |
+|  | `/api/v1/wiki/auth/me` | GET, DELETE | Read current user or delete the authenticated account |
+|  | `/api/v1/wiki/auth/{profile,avatar}` | PUT | Update profile or avatar for the authenticated user |
+| **Wiki** | `/api/v1/wiki/{csrf-token,sidebar,movie-info}` and `/api/v1/wiki/page/:slug` | GET | CSRF token bootstrap, sidebar data, movie information, and wiki page by slug |
+|  | `/api/v1/wiki/movies/:productionId/ratings/me` | GET, PUT | Read or submit the authenticated user's community rating |
+| **Characters** | `/api/v1/wiki/characters`, `/api/v1/wiki/characters/roles`, `/api/v1/wiki/characters/:slug` | GET | List/filter characters, list roles, or fetch a character by slug |
+| **Soundtracks** | `/api/v1/wiki/soundtrack`, `/api/v1/wiki/soundtrack/next`, `/api/v1/wiki/soundtrack/:slug` | GET | List soundtracks, select the next track, or fetch a soundtrack by slug |
+| **Legal** | `/api/v1/legal/:type` | GET | Fetch a legal document; the locale can be selected with `?lang=en` or `?lang=vi` |
+| **Admin** | `/api/v1/admin/soundtrack/cache/clear` or `/api/v1/admin/:token/soundtrack/cache/clear` | POST | Authenticated admin cache invalidation; the token path is used when optional MTD is enabled |
 
 **Headers:**
 
-- `Authorization: Bearer {accessToken}` — Required for protected routes
-- `Accept-Language: en` or `vi` — Optional language preference
+- `Authorization: Bearer {accessToken}` — Required by protected routes.
+- Refresh tokens are sent as an HttpOnly cookie; access tokens are held in client module memory.
+- Legal locale can be sent as `?lang=en` or `?lang=vi`; the legal handler also considers `Accept-Language`.
 
-**Response Format:**
-
-```json
-{
-  "success": true,
-  "message": "Operation successful",
-  "data": { /* payload */ }
-}
-```
+Response bodies are route-specific; consult the corresponding controller and client service rather than assuming a single response envelope.
 
 ---
 
@@ -243,23 +245,33 @@ Wiki endpoints are prefixed with `/api/v1/wiki`; the Admin API is separate. See 
 
 ```bash
 cd server
-npm test                  # all tests
-npm run test:unit         # unit tests only
-npm run test:integration  # integration tests only
-npm run test:coverage     # with coverage report
-npm run test:serial       # run all tests serially (--runInBand)
+npm test
+npm run test:unit
+npm run test:integration
+npm run test:coverage
+npm run test:serial
 ```
 
 **Frontend:**
 
 ```bash
 cd client
-npm test                  # Vitest (unit/component)
-npm run test:coverage     # with coverage report
-npm run test:e2e          # Playwright E2E
-npm run test:e2e:ui       # Playwright with UI mode
-npm run test:e2e:report   # show last Playwright report
+npm test
+npm run test:coverage
+npm run lint
+npm run build
+npm run test:e2e
+npm run test:e2e:ui
+npm run test:e2e:report
 ```
+
+Playwright starts the Vite frontend; run the backend separately at its default `http://localhost:3000` and install the Chromium browser. The Playwright config has a stale comment mentioning port 5000; the Vite proxy and server default use port 3000. The [Test Plan](docs/TEST_PLAN.md) documents the current test-file inventory, runner setup, and limitations.
+
+## 📚 Documentation
+
+- [Test Plan](docs/TEST_PLAN.md)
+- [Backup and Restore Strategy](docs/backup_restore_strategy.md)
+- [Security Defense](docs/security_defense.md)
 
 ## 📂 Project Structure
 
@@ -267,62 +279,22 @@ npm run test:e2e:report   # show last Playwright report
 wiki_CPK/
 ├── client/              # React (Vite)
 │   ├── src/
-│   │   ├── components/  # UI components
-│   │   ├── config/      # Env config
-│   │   ├── constants/   # Constants (roles, ui, api, etc)
-│   │   ├── context/     # AuthContext state provider
-│   │   ├── store/       # Redux (RTK)
-│   │   ├── hooks/       # Custom hooks
-│   │   ├── pages/       # Pages
-│   │   ├── schemas/     # Zod validation
-│   │   ├── services/    # API (Axios)
-│   │   ├── styles/      # CSS
-│   │   ├── utils/       # Helpers
-│   │   ├── workers/     # Web Workers
-│   │   └── tests/       # Vitest
-│   ├── e2e/             # Playwright E2E tests
-│   └── public/          # Static assets
-├── server/              # Express (Node.js)
-│   ├── config/          # Config (Passport/DB/Cloudinary/Redis/Env)
-│   ├── constants/       # Global constants (roles.js)
-│   ├── errors/          # Error classes (CustomAPIError, AuthError, WikiError, etc.)
-│   ├── middleware/      # Global middleware (authentication.js, authorizeRoles.js,
-│   │                    #   optionalAuth.js, cache.js, leakyBucket.js,
-│   │                    #   validateRequest.js, error-handler.js, etc.)
-│   ├── modules/         # Domain modules
-│   │   ├── auth/
-│   │   │   ├── auth.controller.js
-│   │   │   ├── auth.route.js
-│   │   │   ├── auth.service.js
-│   │   │   ├── user.model.js
-│   │   │   └── strategies/  # Lazy OAuth strategies (google, twitter, discord, github)
-│   │   ├── wiki/
-│   │   │   ├── wiki.controller.js
-│   │   │   ├── wiki.route.js
-│   │   │   ├── wiki.service.js
-│   │   │   └── models/      # category.model.js, movie.model.js, wiki-page.model.js
-│   │   ├── characters/
-│   │   │   ├── character.controller.js
-│   │   │   ├── character.route.js
-│   │   │   ├── character.service.js
-│   │   │   ├── character.model.js
-│   │   │   ├── character.constants.js
-│   │   │   └── character.utils.js
-│   │   ├── soundtrack/
-│   │   │   ├── soundtrack.controller.js
-│   │   │   ├── soundtrack.route.js
-│   │   │   ├── soundtrack.service.js
-│   │   │   └── sound-track.model.js
-│   │   └── legal/
-│   │       ├── legal.controller.js
-│   │       ├── legal.route.js
-│   │       ├── legal.service.js
-│   │       └── legal-document.model.js
-│   ├── schemas/         # Zod validation (auth, character, soundtrack, legal)
-│   ├── scripts/         # Backup & utility scripts
-│   ├── tests/           # Jest/Supertest (unit/, integration/, security/, utils/)
-│   ├── utils/           # Helpers (logger.js, security.js)
-│   └── server.js        # Entry point + Socket.io
+│   ├── src/             # components, context, hooks, pages, redux, services, tests, utils, workers
+│   ├── e2e/             # Playwright specs
+│   ├── public/          # Static assets
+│   ├── package.json
+│   └── vite.config.js
+├── server/              # Express API and Socket.IO
+│   ├── config/          # Environment, database, Redis, Passport, Cloudinary, cookies
+│   ├── middleware/      # Auth, validation, CSRF, caching, rate limits, errors
+│   ├── modules/         # admin, adminPerimeter, auth, characters, legal,
+│   │                    # lore-event, soundtrack, and wiki
+│   ├── schemas/         # Request validation schemas
+│   ├── scripts/         # Operational scripts, including backup.sh
+│   ├── tests/           # Jest tests: integration, security, unit, utils
+│   ├── server.js
+│   └── package.json
+├── docs/                # Security, backup/restore, and test-plan documentation
 └── README.md
 ```
 
@@ -330,33 +302,33 @@ wiki_CPK/
 
 ### Authentication & Security
 
-- **Multi-factor OAuth:** Supports Google, X (Twitter), Discord, and GitHub out of the box. All providers are optional.
+- **Multiple OAuth providers:** Google, X (Twitter), Discord, and GitHub are supported when configured. OAuth credentials are optional.
 - **Argon2 Hashing:** Industry-standard password hashing for local accounts.
-- **JWT Token Strategy:** Access tokens (15m) + Refresh tokens (30d) for secure, scalable authentication.
-- **Role-Based Access Control (RBAC):** Granular permission management for protected routes.
-- **Session Persistence:** Redis-backed sessions ensure user continuity across server restarts. App runs without Redis (degraded mode).
-- **Hardened Security:** CSRF protection (Secure/Lax cookies), timing-safe token validations, XSS sanitization, leaky-bucket rate limiting, and structured security event logging.
+- **JWT Token Strategy:** Access tokens default to 15 minutes; refresh tokens default to 30 days. The access token is kept in client module memory and the refresh token is an HttpOnly cookie.
+- **Role-Based Access Control (RBAC):** The Admin API requires an authenticated user with the `admin` role.
+- **OAuth State:** OAuth flow state uses Redis-backed temporary sessions; Redis is also used for token revocation, rate limiting, and caching.
+- **Security controls:** CSRF checks, configured CORS/Helmet headers, global and selected-route rate limiting, and structured security event logging are implemented in source. Their production behavior depends on deployment configuration; see the [Security Defense guide](docs/security_defense.md).
 
 ### Content & Media
 
 - **Synchronized Lyrics:** Real-time highlight + auto-scroll lyrics (Japanese/Romaji/Vietnamese) synced to millisecond precision.
 - **Karaoke Support:** Nested MongoDB schemas enable line-by-line dual-language rendering.
 - **YouTube Integration:** IFrame API for background playback, shuffle, loop modes, and timeline control.
-- **Cloudinary Asset Management:** Secure image hosting with crop prevention and CDN delivery.
+- **Cloudinary Asset Management:** Avatar uploads use Cloudinary storage.
 
 ### Architecture
 
 - **Domain-Driven Design:** Modular backend organized by feature (Auth, Wiki, Characters, Soundtrack, Legal).
-- **Type-Safe Config:** Zod validation ensures all environment variables are correct at startup.
+- **Configuration Validation:** The server validates required environment variables with Zod at startup.
 - **Real-time Updates:** Socket.io for live user counter and interactive features.
-- **Input Sanitization:** Protection against ReDoS, NoSQL injection, and malformed payloads.
+- **Input Validation:** Zod validation is applied to selected routes; it is not a global sanitizer. See the [Security Defense guide](docs/security_defense.md).
 - **Error Hierarchy:** Structured error classes for consistent API responses (`CustomAPIError` → `AuthError`, `WikiError`, `BadRequestError`, `NotFoundError`, `ValidationError`, `UnauthenticatedError`, `UnauthorizedError`, `SoundtrackError`).
 
 ### Legal Documents
 
 - **Version-Controlled Policies:** Each `LegalDocument` has `type`, `version`, `effectiveDate`, and `isPublished` fields enabling soft-update workflows without breaking live docs.
 - **Dual-Locale (EN/VI):** Both `en` and `vi` locales stored in a single MongoDB document; the controller resolves the locale from `?lang=` query param first, then from `Accept-Language` header.
-- **Leaky-Bucket Rate Limiting:** The `/api/v1/legal` route uses the same leaky bucket Redis middleware as the rest of the API for consistent rate-limiting behaviour.
+- **Leaky-Bucket Rate Limiting:** The `/api/v1/legal/:type` route uses Redis-backed leaky-bucket middleware. Other route-specific limits are applied only where registered.
 - **Frontend Hook:** `useLegalDocument(type, lang)` resolves the backend URL dynamically from `VITE_API_BASE_URL` (strips `/api/v1/wiki` suffix), so it works in both dev proxy and production.
 
 ## 📜 License
