@@ -50,9 +50,9 @@ function SectionCard({ title, ornamentColor, children }) {
 function StatRow({ label, value }) {
   if (!value) return null
   return (
-    <div className="strk-stat-row flex items-baseline justify-between gap-2 border-b border-solid border-b-[rgba(180,140,255,0.12)] pb-[0.55rem] last:border-b-0 last:pb-0">
+    <div className="strk-stat-row flex items-baseline justify-between gap-2 border-x-0 border-t-0 border-b border-solid border-b-[rgba(180,140,255,0.12)] bg-transparent pb-[0.55rem] last:border-b-0 last:pb-0">
       <dt className="strk-stat-label shrink-0 text-[0.7rem] font-bold uppercase tracking-[0.08em] text-[rgba(240,232,255,0.45)]">{label}</dt>
-      <dd className="strk-stat-value m-0 text-right text-[0.85rem] font-medium text-[#f0e8ff]">{value}</dd>
+      <dd className="strk-stat-value m-0 min-w-0 text-right text-[0.85rem] font-medium text-[#f0e8ff]">{value}</dd>
     </div>
   )
 }
@@ -291,7 +291,7 @@ export default function SoundtrackPage({ sidebarCollapsed }) {
                 <span className="strk-eyebrow-dot inline-block h-[6px] w-[6px] rounded-full bg-[#c084fc] shadow-[0_0_8px_#c084fc]" />
                 Soundtrack · {track.movie?.title ?? 'CPK'}
               </div>
-              <h1 className="strk-title m-0 mb-3 text-[clamp(1.8rem,4vw,2.8rem)] font-extrabold leading-[1.15] tracking-[-0.02em] text-transparent [background:linear-gradient(135deg,#fff_30%,#c084fc_100%)] [background-clip:text] [-webkit-background-clip:text] [-webkit-text-fill-color:transparent]">{track.title}</h1>
+              <h1 className="strk-title m-0 mb-3 text-[clamp(1.8rem,4vw,2.8rem)] font-extrabold leading-[1.15] tracking-[-0.02em] text-transparent bg-[linear-gradient(135deg,#fff_30%,#c084fc_100%)] bg-clip-text [-webkit-background-clip:text] [-webkit-text-fill-color:transparent]">{track.title}</h1>
               <div className="strk-header-rule h-[2px] w-[60px] rounded-[2px] bg-[linear-gradient(90deg,#c084fc,transparent)]" />
             </header>
 

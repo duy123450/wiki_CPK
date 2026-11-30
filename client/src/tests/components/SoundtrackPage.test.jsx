@@ -74,7 +74,11 @@ describe('SoundtrackPage', () => {
 
     renderPage(store)
 
-    expect(screen.getByText('Test Soundtrack Title')).toBeInTheDocument()
+    const title = screen.getByRole('heading', { level: 1, name: 'Test Soundtrack Title' })
+    expect(title).toBeInTheDocument()
+    expect(title).toHaveClass('bg-clip-text')
+    expect(title.className).toContain('bg-[linear-gradient(135deg,#fff_30%,#c084fc_100%)]')
+    expect(title.className).not.toContain('[background:')
     expect(screen.getByText('#5')).toBeInTheDocument()
     expect(screen.getByText('Vocal Singer')).toBeInTheDocument()
     expect(screen.getByText('Music Producer')).toBeInTheDocument()
